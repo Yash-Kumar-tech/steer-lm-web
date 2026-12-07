@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>SteerLM</title>
+    <script src="./coi-serviceworker.js"></script>
+    <style>
+      :root {
+        --bg: #fafafa;
+        --surface: #ffffff;
+        --ink: #171717;
+        --mut: #737373;
+        --line: #e5e5e5;
+        --h0: #d97706;
+        --h1: #059669;
+        --h2: #7c3aed;
+      }
+      html.dark {
+        --bg: #070708;
+        --surface: #0e0e10;
+        --ink: #d4d4d8;
+        --mut: #71717a;
+        --line: #1e1e22;
+        --h0: #c27803;
+        --h1: #0d9488;
+        --h2: #7c3aed;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font: 16px/1.75 'Inter', system-ui, -apple-system, sans-serif;
+        background: var(--bg);
+        color: var(--ink);
+        -webkit-font-smoothing: antialiased;
+        overscroll-behavior-x: contain;
+      }
+      .wrap {
+        max-width: 680px;
+        margin: 0 auto;
+        padding: 40px 20px 120px;
+        transition: max-width 0.2s ease;
+      }
+      .wrap.comparing {
+        max-width: 1080px;
+      }
+      .top-meta {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 24px;
+        font: 12px 'JetBrains Mono', monospace;
+        color: var(--mut);
+      }
+      .top-meta b {
+        color: var(--ink);
+        font-weight: 500;
+      }
+      #progress-wrap {
+        margin-bottom: 16px;
+        display: none;
+      }
+      #progress-track {
+        height: 2px;
+        background: var(--line);
+        overflow: hidden;
+      }
+      #progress-bar {
+        height: 100%;
+        width: 0%;
+        background: var(--ink);
+        transition: width 0.15s;
+      }
+
+      /* Blank-page prompt & canvas */
+      #prompt {
+        width: 100%;
+        border: none;
+        outline: none;
+        resize: none;
+        background: transparent;
+        color: var(--ink);
+        font: 22px/1.8 'Inter', system-ui, sans-serif;
+        padding: 0 20px;
+        min-height: 90px;
+      }
+      #prompt::placeholder {
+        color: var(--mut);
+      }
+
+      .columns {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 32px;
+      }
+      .comparing .columns {
+        grid-template-columns: 1fr 1fr;
+      }
+      @media (max-width: 760px) {
+        .comparing .columns {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .col-label {
+        display: none;
+        font: 11px 'JetBrains Mono', monospace;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--mut);
+        margin-bottom: 8px;
+        padding-bottom: 6px;
+        border-bottom: 1px solid var(--line);
+      }
+      .comparing .col-label {
+        display: flex;
+        justify-content: space-between;
+      }
+
+      #stage {
+        position: relative;
+        display: none;
+      }
+      #doc,
+      #doc-orig {
+        white-space: pre-wrap;
+        word-break: break-word;
+        font-size: 18px;
+        line-height: 1.85;
+        padding: 4px 26px 48px 26px;
+      }
+      #doc-orig {
+        color: var(--mut);
+      }
+      .tk {
+        border-radius: 2px;
+        cursor: text;
+      }
+      .tk.p {
+        color: var(--mut);
+      }
+      .tk.g {
+        color: var(--ink);
+      }
+      #doc.paused .tk.after {
+        opacity: 0.3;
+      }
+      .tk.h0 {
+        background: color-mix(in srgb, var(--h0) 22%, transparent);
+        box-shadow: 0 2px 0 var(--h0);
+      }
+      .tk.h1 {
+        background: color-mix(in srgb, var(--h1) 22%, transparent);
+        box-shadow: 0 2px 0 var(--h1);
+      }
+      .tk.h2 {
+        background: color-mix(in srgb, var(--h2) 22%, transparent);
+        box-shadow: 0 2px 0 var(--h2);
+      }
+      .tk.over {
+        outline: 1.5px solid var(--ink);
+      }
+
+      .caret {
+        display: inline-block;
+        position: relative;
+        width: 0;
+        height: 1.2em;
+        vertical-align: text-bottom;
+        border-left: 2px solid var(--ink);
+        margin: 0 1px;
+      }
+      .running .caret {
+        animation: blink 1s steps(2) infinite;
+      }
+      @keyframes blink {
+        50% {
+          opacity: 0.2;
+        }
+      }
+      .caret .grip {
+        position: absolute;
+        left: -6px;
+        width: 12px;
+        top: 0;
+        bottom: 0;
+        cursor: ew-resize;
+      }
+      .dock {
+        position: absolute;
+        left: 0;
+        top: 1.55em;
+        display: flex;
+        gap: 7px;
+        z-index: 4;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 99px;
+        padding: 5px 9px;
+        box-shadow: 0 2px 10px #0002;
+        touch-action: none;
+      }
+      .knob {
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        border: 2px solid;
+        cursor: grab;
+        touch-action: none;
+        background: transparent;
+      }
+      .knob.on {
+        background: currentColor;
+      }
+      #stage > .dock {
+        left: auto;
+        right: 26px;
+        top: auto;
+        bottom: 8px;
+      }
+      .ghost {
+        position: fixed;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        pointer-events: none;
+        z-index: 99;
+        transform: translate(-50%, -50%);
+        opacity: 0.9;
+      }
+      #ov {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        overflow: hidden;
+        z-index: 2;
+      }
+
+      /* Minimal handle chips (only visible when placed) */
+      #handles-bar {
+        display: none;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 18px;
+        padding-top: 12px;
+        border-top: 1px solid var(--line);
+      }
+      .hchip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 8px;
+        border-radius: 99px;
+        border: 1px solid var(--line);
+        background: var(--surface);
+        font: 11.5px 'JetBrains Mono', monospace;
+      }
+      .hchip .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+      }
+      .hchip input {
+        width: 54px;
+        accent-color: var(--ink);
+        cursor: pointer;
+      }
+      .hchip button {
+        border: none;
+        background: none;
+        color: var(--mut);
+        padding: 0 2px;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      /* Minimal 1-line top-3 resonance strip */
+      #top3-bar {
+        display: none;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-top: 12px;
+        font: 11.5px 'JetBrains Mono', monospace;
+        color: var(--mut);
+      }
+      .t3-pill {
+        padding: 2px 7px;
+        border-radius: 4px;
+        border: 1px solid var(--line);
+        background: var(--surface);
+        color: var(--ink);
+      }
+      .t3-pill.pos {
+        border-color: var(--h0);
+      }
+      .t3-pill.neg {
+        border-style: dashed;
+        opacity: 0.7;
+      }
+
+      /* Floating bottom control bar */
+      .bottom-bar {
+        position: fixed;
+        left: 50%;
+        bottom: 18px;
+        transform: translateX(-50%);
+        width: min(640px, calc(100vw - 84px));
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 8px 12px;
+        border-radius: 99px;
+        border: 1px solid var(--line);
+        background: color-mix(in srgb, var(--surface) 92%, transparent);
+        backdrop-filter: blur(10px);
+        box-shadow: 0 8px 24px #0002;
+        z-index: 20;
+      }
+      .bottom-bar .actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      select {
+        font: 11px 'JetBrains Mono', monospace;
+        border: 1px solid var(--line);
+        background: transparent;
+        color: var(--ink);
+        border-radius: 99px;
+        outline: none;
+      }
+      select option {
+        background: var(--surface);
+        color: var(--ink);
+      }
+      button {
+        font: 12px 'JetBrains Mono', monospace;
+        cursor: pointer;
+        border: 1px solid var(--line);
+        background: transparent;
+        color: var(--ink);
+        border-radius: 99px;
+        padding: 6px 12px;
+        transition: opacity 0.15s, border-color 0.15s, background 0.15s;
+      }
+      button:hover:not(:disabled) {
+        border-color: var(--mut);
+      }
+      button.primary {
+        background: var(--ink);
+        color: var(--bg);
+        border-color: var(--ink);
+        font-weight: 500;
+      }
+      button.active {
+        border-color: var(--ink);
+        background: color-mix(in srgb, var(--ink) 10%, transparent);
+      }
+      button:disabled {
+        opacity: 0.35;
+        cursor: default;
+      }
+
+      /* Bottom-right help FAB + popover */
+      .fab {
+        position: fixed;
+        right: 18px;
+        bottom: 18px;
+        width: 40px;
+        height: 40px;
+        padding: 0;
+        border-radius: 50%;
+        border: 1px solid var(--line);
+        background: var(--surface);
+        color: var(--ink);
+        font: 600 14px 'JetBrains Mono', monospace;
+        box-shadow: 0 6px 18px #0002;
+        z-index: 30;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .help-card {
+        position: fixed;
+        right: 18px;
+        bottom: 68px;
+        width: min(320px, calc(100vw - 36px));
+        padding: 16px;
+        border-radius: 10px;
+        border: 1px solid var(--line);
+        background: var(--surface);
+        box-shadow: 0 12px 32px #0003;
+        font-size: 12.5px;
+        line-height: 1.6;
+        color: var(--mut);
+        z-index: 30;
+        display: none;
+      }
+      .help-card.open {
+        display: block;
+      }
+      .help-card h3 {
+        margin: 0 0 8px;
+        font: 600 12px 'JetBrains Mono', monospace;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--ink);
+      }
+      .help-card ul {
+        margin: 0;
+        padding-left: 16px;
+      }
+      .help-card li {
+        margin-bottom: 6px;
+      }
+      kbd {
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: 0 4px;
+        font: 11px 'JetBrains Mono', monospace;
+        color: var(--ink);
+      }
+      @media (max-width: 520px) {
+        .bottom-bar {
+          left: 14px;
+          right: 66px;
+          transform: none;
+          width: auto;
+          border-radius: 14px;
+        }
+        #status {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap" id="wrap">
+      <div class="top-meta">
+        <span><b>steer-lm</b> · SmolLM2-135M (on-device)</span>
+        <div style="display: flex; align-items: center; gap: 10px">
+          <select id="model-sel" title="Model precision" style="padding: 3px 6px; font-size: 11px"></select>
+          <span id="status">ready</span>
+          <button
+            id="theme-toggle"
+            type="button"
+            title="Toggle theme"
+            style="padding: 3px 9px; font-size: 11px"
+          >
+            dark
+          </button>
+        </div>
+      </div>
+
+      <div id="progress-wrap">
+        <div id="progress-track"><div id="progress-bar"></div></div>
+      </div>
+
+      <textarea
+        id="prompt"
+        rows="3"
+        placeholder="Write a starting prompt… (e.g. In the quiet coastal town, she opened the old wooden box and found)"
+      >In the quiet coastal town, she opened the old wooden box and found</textarea>
+
+      <div class="columns">
+        <div id="stage">
+          <div class="col-label">
+            <span>Steered</span>
+            <span id="steered-meta"></span>
+          </div>
+          <div id="doc"></div>
+          <svg id="ov"></svg>
+          <div id="handles-bar"></div>
+          <div id="top3-bar"></div>
+        </div>
+
+        <div id="orig-col" style="display: none">
+          <div class="col-label">
+            <span>Original (unsteered)</span>
+            <span id="orig-meta">bias = 0</span>
+          </div>
+          <div id="doc-orig"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="bottom-bar">
+      <div class="actions">
+        <button class="primary" id="go">Generate</button>
+        <button id="pause" disabled>Pause</button>
+        <button id="compare" title="Run Steered and Original (unsteered) side-by-side">
+          Compare
+        </button>
+        <button id="edit-prompt" style="display: none">Edit prompt</button>
+      </div>
+      <span id="bar-rate" style="font: 11px 'JetBrains Mono', monospace; color: var(--mut)"></span>
+    </div>
+
+    <button class="fab" id="fab" title="Instructions & shortcuts" aria-label="Help">?</button>
+    <div class="help-card" id="help-card">
+      <h3>How to use SteerLM</h3>
+      <ul>
+        <li>Click <b>Generate</b> to load <code>SmolLM2-135M</code> (~250 MB, cached locally) and stream text.</li>
+        <li>Drag any colored knob under the caret onto an earlier word to boost its pre-softmax attention.</li>
+        <li>Press <kbd>Space</kbd> to pause/resume, or click any word (<kbd>←</kbd><kbd>→</kbd>) to rewind the cursor.</li>
+        <li>Toggle <b>Compare</b> to interleave Steered and Original (<code>bias = 0</code>) streams side-by-side.</li>
+      </ul>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
