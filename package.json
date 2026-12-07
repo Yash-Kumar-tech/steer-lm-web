@@ -2,6 +2,13 @@
   "name": "steer-lm-web",
   "private": true,
   "version": "1.0.0",
+  "description": "100% on-device browser app for SteerLM: steer SmolLM2-135M in real time by dragging attention handles onto words.",
+  "license": "MIT-0",
+  "homepage": "https://yash-kumar-tech.github.io/steer-lm-web/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Yash-Kumar-tech/steer-lm-web.git"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -3,7 +3,24 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>SteerLM</title>
+    <title>SteerLM — On-Device Browser LLM Steering</title>
+    <meta
+      name="description"
+      content="100% on-device browser app for SteerLM: run SmolLM2-135M locally via WebAssembly and steer generation in real time by dragging attention handles onto words."
+    />
+    <meta property="og:title" content="SteerLM — On-Device Browser LLM Steering" />
+    <meta
+      property="og:description"
+      content="Run SmolLM2-135M locally in your browser and steer text generation in real time by dragging attention handles onto earlier words. Zero backend."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://yash-kumar-tech.github.io/steer-lm-web/" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="SteerLM — On-Device Browser LLM Steering" />
+    <meta
+      name="twitter:description"
+      content="Run SmolLM2-135M locally in your browser and steer text generation in real time by dragging attention handles onto earlier words."
+    />
     <script src="./coi-serviceworker.js"></script>
     <style>
       :root {
@@ -444,7 +461,16 @@
   <body>
     <div class="wrap" id="wrap">
       <div class="top-meta">
-        <span><b>steer-lm</b> · SmolLM2-135M (on-device)</span>
+        <span>
+          <b>steer-lm</b> · SmolLM2-135M (on-device) ·
+          <a
+            href="https://github.com/Yash-Kumar-tech/steer-lm-web"
+            target="_blank"
+            rel="noopener noreferrer"
+            style="color: inherit; text-decoration: none; border-bottom: 1px solid var(--line)"
+            >GitHub</a
+          >
+        </span>
         <div style="display: flex; align-items: center; gap: 10px">
           <select id="model-sel" title="Model precision" style="padding: 3px 6px; font-size: 11px"></select>
           <span id="status">ready</span>
